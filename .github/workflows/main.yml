@@ -1,0 +1,65 @@
+
+name: Build PDF PRO AAB
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Extract Android project
+        run: |
+          ZIP=$(find . -maxdepth 2 -type f -iname '*.zip' | head -n 1)
+          if [ -z "$ZIP" ]; then
+            echo "Android project ZIP not found"
+            exit 1
+          fi
+          mkdir project
+          unzip "$ZIP" -d project
+
+      - name: Fix Kotlin build errors
+        run: |
+          FILE=$(find project -name build.gradle.kts | grep '/app/' | head -n 1)
+          if [ -z "$FILE" ]; then
+            echo "App build.gradle.kts not found"
+            exit 1
+          fi
+          sed -i '1i import java.util.Properties' "$FILE"
+          sed -i 's/java\.util\.Properties()/Properties()/; s/{ load(it) }/{ this.load(it) }/' "$FILE"
+
+      - name: Build AAB
+        run: |
+          SETTINGS=$(find project \( -name settings.gradle -o -name settings.gradle.kts \) | head -n 1)
+          if [ -z "$SETTINGS" ]; then
+            echo "Gradle settings file not found"
+            exit 1
+          fi
+          PROJECT_DIR=$(dirname "$SETTINGS")
+          cd "$PROJECT_DIR"
+          gradle bundleRelease
+
+      - name: Upload AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: PDF-PRO-AAB
+          path: project/**/build/outputs/bundle/release/*.aab
+          
